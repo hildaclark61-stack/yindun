@@ -1,0 +1,345 @@
+{
+  "dataset": "10条人工编写的虚构样本，完整公开预期和实际结果",
+  "model": {
+    "enabled": true,
+    "name": "zh_core_web_sm",
+    "version": "3.8.0",
+    "policy": "模型新增发现需审核；地点片段不代表完整地址；不联网推理"
+  },
+  "offline_inference_check": "passed",
+  "cases": [
+    {
+      "case": "签约陈述",
+      "text": "张三代表河北雄峰科技有限公司签订合同。",
+      "expected": [
+        [
+          "企业",
+          "河北雄峰科技有限公司"
+        ],
+        [
+          "姓名",
+          "张三"
+        ]
+      ],
+      "rules_only": [
+        [
+          "企业",
+          "张三代表河北雄峰科技有限公司"
+        ]
+      ],
+      "rules_and_model": [
+        [
+          "企业",
+          "河北雄峰科技有限公司"
+        ],
+        [
+          "姓名",
+          "张三"
+        ]
+      ],
+      "missed_exact_entities": [],
+      "extra_candidates_for_review": [],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "无全称的公司简称",
+      "text": "李四向华信科技支付货款12345.67元。",
+      "expected": [
+        [
+          "企业",
+          "华信科技"
+        ],
+        [
+          "姓名",
+          "李四"
+        ]
+      ],
+      "rules_only": [],
+      "rules_and_model": [
+        [
+          "地址",
+          "华信"
+        ],
+        [
+          "姓名",
+          "李四"
+        ]
+      ],
+      "missed_exact_entities": [
+        [
+          "企业",
+          "华信科技"
+        ]
+      ],
+      "extra_candidates_for_review": [
+        [
+          "地址",
+          "华信"
+        ]
+      ],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "诉讼陈述",
+      "text": "原告王伟委托律师赵敏向上海远航商贸有限公司追讨货款。",
+      "expected": [
+        [
+          "企业",
+          "上海远航商贸有限公司"
+        ],
+        [
+          "姓名",
+          "王伟"
+        ],
+        [
+          "姓名",
+          "赵敏"
+        ]
+      ],
+      "rules_only": [
+        [
+          "企业",
+          "原告王伟委托律师赵敏向上海远航商贸有限公司"
+        ]
+      ],
+      "rules_and_model": [
+        [
+          "企业",
+          "上海远航商贸有限公司"
+        ],
+        [
+          "姓名",
+          "王伟"
+        ],
+        [
+          "姓名",
+          "赵敏"
+        ]
+      ],
+      "missed_exact_entities": [],
+      "extra_candidates_for_review": [],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "两个公司",
+      "text": "北京示例贸易有限公司向杭州海星科技有限公司采购设备。",
+      "expected": [
+        [
+          "企业",
+          "北京示例贸易有限公司"
+        ],
+        [
+          "企业",
+          "杭州海星科技有限公司"
+        ]
+      ],
+      "rules_only": [
+        [
+          "企业",
+          "北京示例贸易有限公司"
+        ],
+        [
+          "企业",
+          "向杭州海星科技有限公司"
+        ]
+      ],
+      "rules_and_model": [
+        [
+          "企业",
+          "北京示例贸易有限公司"
+        ],
+        [
+          "企业",
+          "杭州海星科技有限公司"
+        ]
+      ],
+      "missed_exact_entities": [],
+      "extra_candidates_for_review": [],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "完整地址",
+      "text": "王小明住在北京市海淀区中关村大街1号。",
+      "expected": [
+        [
+          "地址",
+          "北京市海淀区中关村大街1号"
+        ],
+        [
+          "姓名",
+          "王小明"
+        ]
+      ],
+      "rules_only": [],
+      "rules_and_model": [
+        [
+          "地址",
+          "北京市"
+        ],
+        [
+          "地址",
+          "海淀区中关村"
+        ],
+        [
+          "姓名",
+          "王小明"
+        ]
+      ],
+      "missed_exact_entities": [
+        [
+          "地址",
+          "北京市海淀区中关村大街1号"
+        ]
+      ],
+      "extra_candidates_for_review": [
+        [
+          "地址",
+          "北京市"
+        ],
+        [
+          "地址",
+          "海淀区中关村"
+        ]
+      ],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "不应脱敏的财务数据",
+      "text": "2026年12月10日，金额为123456.78元，凭证号00012345。",
+      "expected": [],
+      "rules_only": [],
+      "rules_and_model": [],
+      "missed_exact_entities": [],
+      "extra_candidates_for_review": [],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "有标签的联系信息",
+      "text": "联系人姓名：刘洋，联系电话：13812345678。",
+      "expected": [
+        [
+          "姓名",
+          "刘洋"
+        ],
+        [
+          "电话",
+          "13812345678"
+        ]
+      ],
+      "rules_only": [
+        [
+          "姓名",
+          "刘洋"
+        ],
+        [
+          "电话",
+          "13812345678"
+        ]
+      ],
+      "rules_and_model": [
+        [
+          "姓名",
+          "刘洋"
+        ],
+        [
+          "电话",
+          "13812345678"
+        ]
+      ],
+      "missed_exact_entities": [],
+      "extra_candidates_for_review": [],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "完整公司字段",
+      "text": "河北雄峰科技有限公司",
+      "expected": [
+        [
+          "企业",
+          "河北雄峰科技有限公司"
+        ]
+      ],
+      "rules_only": [
+        [
+          "企业",
+          "河北雄峰科技有限公司"
+        ]
+      ],
+      "rules_and_model": [
+        [
+          "企业",
+          "河北雄峰科技有限公司"
+        ]
+      ],
+      "missed_exact_entities": [],
+      "extra_candidates_for_review": [],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "银行机构名",
+      "text": "开户行：中国工商银行石家庄支行。",
+      "expected": [
+        [
+          "企业",
+          "中国工商银行石家庄支行"
+        ]
+      ],
+      "rules_only": [],
+      "rules_and_model": [
+        [
+          "地址",
+          "石家庄"
+        ]
+      ],
+      "missed_exact_entities": [
+        [
+          "企业",
+          "中国工商银行石家庄支行"
+        ]
+      ],
+      "extra_candidates_for_review": [
+        [
+          "地址",
+          "石家庄"
+        ]
+      ],
+      "new_model_findings_pending": true
+    },
+    {
+      "case": "有上下文的简称",
+      "text": "客户简称为华信科技。",
+      "expected": [
+        [
+          "企业",
+          "华信科技"
+        ]
+      ],
+      "rules_only": [],
+      "rules_and_model": [
+        [
+          "地址",
+          "华信"
+        ]
+      ],
+      "missed_exact_entities": [
+        [
+          "企业",
+          "华信科技"
+        ]
+      ],
+      "extra_candidates_for_review": [
+        [
+          "地址",
+          "华信"
+        ]
+      ],
+      "new_model_findings_pending": true
+    }
+  ],
+  "limitations": [
+    "非真实客户样本，不代表总体准确率。",
+    "实体必须原文和类型完全一致才算命中。",
+    "地点片段不算完整地址；漏识别和额外候选均保留展示。",
+    "模型产生的新增候选需人工审核，不保证公司简称归属正确。"
+  ]
+}

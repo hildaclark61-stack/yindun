@@ -1,0 +1,147 @@
+{
+  "dataset": "全部为虚构模拟资料",
+  "status": "passed",
+  "cases": [
+    {
+      "case": "银行流水A",
+      "status": "passed",
+      "operation_id": "8f037ac158b34ba3917dfa61814d1a7c",
+      "validation": {
+        "status": "passed",
+        "rows": 2,
+        "cells": 12,
+        "numeric_cells_preserved": 2,
+        "date_cells_preserved": 1,
+        "formulas_checked": 0,
+        "scope": "单元格、行列及公式文本；不重新计算公式结果",
+        "company_residual_check": {
+          "status": "passed",
+          "names_checked": 1,
+          "scope": "仅已映射完整公司名，不代表无其他敏感内容"
+        }
+      },
+      "replacements": 2,
+      "source_hash": "d9ec3481d8e9ac1f6fd6fa5a3e18a32b295b45cb2252f2ae63246b7de8c739b4",
+      "history_status": "succeeded",
+      "item_counts": {
+        "replace": 2
+      },
+      "change_items": 2,
+      "part_restorations": 0,
+      "changes_confirmed": true
+    },
+    {
+      "case": "银行流水B",
+      "status": "passed",
+      "operation_id": "1820277a3fd4456ebe7c64874aed5997",
+      "validation": {
+        "status": "passed",
+        "rows": 2,
+        "cells": 10,
+        "numeric_cells_preserved": 1,
+        "date_cells_preserved": 1,
+        "formulas_checked": 0,
+        "scope": "单元格、行列及公式文本；不重新计算公式结果",
+        "company_residual_check": {
+          "status": "passed",
+          "names_checked": 2,
+          "scope": "仅已映射完整公司名，不代表无其他敏感内容"
+        }
+      },
+      "replacements": 2,
+      "source_hash": "6f6e3fbaeac930eceb8544310c9a35e35e764ecb8ff0d2ed6588bcc1c73d21d1",
+      "history_status": "succeeded",
+      "item_counts": {
+        "replace": 2
+      },
+      "change_items": 2,
+      "part_restorations": 0,
+      "changes_confirmed": true
+    },
+    {
+      "case": "进销项明细",
+      "status": "passed",
+      "operation_id": "ccc78a66f71f42cea38c4542b6d7617d",
+      "validation": {
+        "status": "passed",
+        "rows": 2,
+        "cells": 12,
+        "numeric_cells_preserved": 1,
+        "date_cells_preserved": 1,
+        "formulas_checked": 0,
+        "scope": "单元格、行列及公式文本；不重新计算公式结果",
+        "company_residual_check": {
+          "status": "passed",
+          "names_checked": 2,
+          "scope": "仅已映射完整公司名，不代表无其他敏感内容"
+        }
+      },
+      "replacements": 4,
+      "source_hash": "e2cf9d98cebf0aff9db3f54167493a9158b5d6fe7f5bb0898892c2fd9554fa60",
+      "history_status": "succeeded",
+      "item_counts": {
+        "replace": 4
+      },
+      "change_items": 4,
+      "part_restorations": 0,
+      "changes_confirmed": true
+    },
+    {
+      "case": "凭证明细",
+      "status": "passed",
+      "operation_id": "c4d45955750a4dde94d64a14278d562d",
+      "validation": {
+        "status": "passed",
+        "rows": 2,
+        "cells": 14,
+        "numeric_cells_preserved": 2,
+        "date_cells_preserved": 1,
+        "formulas_checked": 1,
+        "scope": "单元格、行列及公式文本；不重新计算公式结果",
+        "company_residual_check": {
+          "status": "passed",
+          "names_checked": 2,
+          "scope": "仅已映射完整公司名，不代表无其他敏感内容"
+        }
+      },
+      "replacements": 1,
+      "source_hash": "656c2bb9151a03835d4619f4410c000af9457db465abcaf1ee7c5ed9724e1834",
+      "history_status": "succeeded",
+      "item_counts": {
+        "replace": 1
+      },
+      "change_items": 1,
+      "part_restorations": 0,
+      "changes_confirmed": true
+    },
+    {
+      "case": "无表头长号码须审核，金额列同值保持",
+      "status": "passed"
+    },
+    {
+      "case": "公式数字常量保持",
+      "status": "passed"
+    },
+    {
+      "case": "注入金额变更被阻止，无最终文件",
+      "status": "passed"
+    },
+    {
+      "case": "错误客户项目无法还原",
+      "status": "passed"
+    },
+    {
+      "case": "图片内容被拦截，未声称完成脱敏",
+      "status": "passed"
+    },
+    {
+      "case": "图表缓存中的公司名称同步替换",
+      "status": "passed"
+    }
+  ],
+  "limits": [
+    "模拟审核不代表自动识别准确率。",
+    "尚无真实客户样本验收。",
+    "XLS/Excel转换、PDF/图片不在此次通过范围。"
+  ]
+}
