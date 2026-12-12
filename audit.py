@@ -9,7 +9,7 @@ import chinese_ner
 import admin_regions
 from version import VERSION
 
-LABELS = {'scan_file': '文件识别', 'mask_file': '文件脱敏', 'restore_file': '文件还原', 'restore_text': '文字还原', 'review': '审核记录', 'legacy_report': '旧版报告', 'library_import': '企业名录导入'}
+LABELS = {'scan_file': '文件识别', 'mask_file': '文件脱敏', 'restore_file': '文件还原', 'mask_text': '文字脱敏', 'restore_text': '文字还原', 'review': '审核记录', 'legacy_report': '旧版报告', 'library_import': '企业名录导入'}
 STATUS_LABELS = {'running': '进行中/可能中断', 'succeeded': '完成', 'unverified': '未确认与脱敏前原件一致', 'with_differences': '发现差异，待复核', 'failed': '失败', 'legacy': '旧报告，明细不完整'}
 
 

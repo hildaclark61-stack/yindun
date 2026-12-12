@@ -1,4 +1,5 @@
 import queue
+import re
 import json
 import os
 import threading
@@ -8,7 +9,7 @@ from pathlib import Path
 import uuid
 from tkinterdnd2 import COPY, REFUSE_DROP, TkinterDnD
 
-from core import Candidate, Project, TAG, digest, scan
+from core import Candidate, Project, TAG, digest, scan, short_display
 from files import excel_convert, export_file, records
 import rules as rule_settings
 from rule_editor import RuleEditor
@@ -29,6 +30,7 @@ class App:
         self.scan_failures = []
         self.batch_paths = ()
         self.batch_id = ''
+        self.file_checks = {}
         self.last_operation_id = None
         self.last_report = None
         self.busy = False
@@ -36,8 +38,20 @@ class App:
         root.title(f'{NAME} · {DISPLAY_VERSION}')
         self.build_menu()
         desktop_ui.build_ui(self)
+        from guide import Guide
+        self.guide = Guide(self)
+        root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(150, self.poll)
         self.refresh()
+
+    def close(self):
+        if self.busy:
+            messagebox.showinfo('正在处理', '请等待当前任务完成再关闭。')
+            return
+        if self.project:
+            self.project.db.close()
+        self.guide.cleanup()
+        self.root.destroy()
 
     def select_rows(self, tree):
         tree.selection_set(tree.get_children())
@@ -82,7 +96,7 @@ class App:
         self.menubar = tk.Menu(self.root)
         self.menus = {}
         groups = [
-            ('客户项目', [('新建项目', self.create), ('打开项目', self.open), ('打开项目所在文件夹', self.open_project_folder), ('退出', self.root.destroy)]),
+            ('客户项目', [('新建项目', self.create), ('打开项目', self.open), ('打开项目所在文件夹', self.open_project_folder), ('退出', self.close)]),
             ('脱敏', [('导入文件并识别', self.analyze), ('导出脱敏副本', self.export)]),
             ('还原', [('还原文件', self.restore), ('还原文字', self.focus_restore_text)]),
             ('记录', [('操作历史', self.history), ('查看本次报告', self.open_report), ('溯源查询', self.trace)]),
@@ -144,8 +158,47 @@ class App:
         if not self.project:
             raise ValueError('请先新建或打开客户项目。')
 
+    def sync_profile(self):
+        if not self.project:
+            return
+        config = self.project.rules
+        scene = config['template']
+        job = rule_settings.occupation(scene)
+        self.selectors['场景'].configure(values=rule_settings.OCCUPATIONS[job])
+        for key, value in [('职业', job), ('场景', scene), ('强度', rule_settings.strength(config))]:
+            self.selectors[key].set(value)
+            self.selectors[key].configure(state='disabled' if self.busy else 'readonly')
+
+    def change_profile(self, key):
+        self.need_project()
+        config = self.project.rules
+        scene = self.selectors['场景'].get()
+        level = self.selectors['强度'].get()
+        if key == '职业':
+            job = self.selectors[key].get()
+            if job == rule_settings.occupation(config['template']):
+                return
+            scene = rule_settings.OCCUPATIONS[job][0]
+            if job == '法律':
+                level = '加强脱敏'
+        updated = rule_settings.switch(config, scene, level)
+        if updated == config:
+            return
+        paths = self.batch_paths
+        try:
+            if paths and self.candidates and not messagebox.askyesno('切换项目规则', '切换后将重新识别本批文件，未导出的审核选择会重置。继续吗？'):
+                return
+            self.project.set_rules(updated)
+        finally:
+            self.sync_profile()
+        self.clear_batch()
+        self.status.set('已保存至当前项目。旧代号固定，若需全部使用新强度，请新建项目。')
+        if paths:
+            self.analyze(paths)
+
     def background(self, job, done):
         self.busy = True
+        self.sync_profile()
         for button in self.buttons:
             button.configure(state='disabled')
 
@@ -154,15 +207,22 @@ class App:
                 self.queue.put((done, job(), None))
             except Exception as error:
                 self.queue.put((done, None, error))
+        if self.guide.active:
+            self.guide.wait()
         threading.Thread(target=worker, daemon=True).start()
 
     def poll(self):
         try:
             done, result, error = self.queue.get_nowait()
             self.busy = False
+            self.sync_profile()
             for button in self.buttons:
                 button.configure(state='normal')
+            if self.guide.active:
+                self.guide.stop_wait()
             if error:
+                if self.guide.active and not self.guide.reviewing and not self.guide.demo:
+                    self.guide.home()
                 self.status.set('操作未完成，请检查错误信息。')
                 messagebox.showerror('未完成', str(error))
             else:
@@ -216,12 +276,13 @@ class App:
         self.batch_id, self.last_operation_id = '', None
         self.output_folder = None
         self.project_label.set(project.path.stem)
-        self.rule_label.set(project.rules['template'] + '规则  ▾')
+        self.guide.reset()
+        self.sync_profile()
         self.refresh()
         self.status.set('当前客户项目：' + Path(path).name)
 
     def create(self):
-        path = filedialog.asksaveasfilename(defaultextension='.db', filetypes=[('本地映射库', '*.db')])
+        path = filedialog.asksaveasfilename(title='新建客户 · 用客户简称保存还原记录，勿与脱敏副本一同分享', defaultextension='.db', filetypes=[('本地映射库', '*.db')])
         if path:
             if Path(path).exists():
                 raise ValueError('新项目请使用尚不存在的文件名。')
@@ -246,19 +307,26 @@ class App:
             return REFUSE_DROP
         return COPY
 
+    def pick_files(self):
+        return filedialog.askopenfilenames(parent=self.root, title='选择要脱敏的文件（可多选）',
+            filetypes=[('支持的文件', '*.xlsx *.csv *.txt *.pdf *.png *.jpg *.jpeg'), ('所有文件', '*.*')])
+
     def analyze(self, paths=None):
         self.need_project()
         self.project.reload_rules()
+        self.sync_profile()
         if paths is None:
-            paths = filedialog.askopenfilenames(filetypes=[('支持的文件', '*.xlsx *.csv *.txt *.pdf *.png *.jpg *.jpeg'), ('所有文件', '*.*')])
+            paths = self.pick_files()
         if not paths:
             return
         paths = tuple(dict.fromkeys(str(Path(path).resolve()) for path in paths))
         invalid = [path for path in paths if not Path(path).is_file() or Path(path).suffix.lower() not in ('.xlsx', '.csv', '.txt', '.pdf', '.png', '.jpg', '.jpeg')]
         if invalid:
             raise ValueError('请导入 XLSX / CSV / TXT / PDF / PNG / JPG，暂不接收文件夹或其他格式：\n' + '\n'.join(invalid))
+        self.guide.reset()
         self.paths, self.candidates, self.hashes = [], [], {}
         self.scan_failures = []
+        self.file_checks = {}
         self.batch_paths = paths
         self.batch_id = uuid.uuid4().hex
         self.review_filter.set('待审核')
@@ -278,12 +346,20 @@ class App:
                 if rule_settings.fingerprint(project.rules) != expected_rules:
                     raise ValueError('规则已变化，请重新识别。')
                 hashes, all_records, accepted, failures, scans = {}, [], [], [], []
+                checks = {}
                 for index, path in enumerate(paths, 1):
                     operation = audit.Operation(project, 'scan_file', source=path, batch_id=batch_id)
                     original_hash = ''
                     try:
                         original_hash = digest(path)
                         file_records = list(records(path, project.rules, project))
+                        from validation import workbook_privacy
+                        filename = Path(path).stem
+                        flagged = any(pattern.search(filename) for pattern in (rule_settings.EMAIL, rule_settings.PHONE, rule_settings.ADDRESS)) or re.search(r'公司|事务所|合伙企业|\d{15,}', filename)
+                        checks[path] = {'scene': rule_settings.suggest_scene(path, file_records),
+                                        'filename_check': ('原文件名疑含敏感信息。' if flagged else '请人工检查原文件名。') + '导出将使用随机文件名。'}
+                        if Path(path).suffix.lower() == '.xlsx':
+                            checks[path]['workbook'] = workbook_privacy(path)
                         hashes[str(Path(path).resolve())] = original_hash
                         all_records.extend(file_records)
                         accepted.append(path)
@@ -310,17 +386,22 @@ class App:
                                 count += 1
                     operation.finish('succeeded', '识别候选已记录；建议代号未必已确认，尚未脱敏',
                                      {'source_hash': original_hash, 'candidate_occurrences': count, 'model_inference_requested': project.rules['ner_enabled'], 'inference_scope': '批次合并推理'})
-                report = write_report(project, failures + [{'input_index': i, 'source': path, 'status': 'scanned_not_exported'} for i, path in enumerate(paths, 1) if path in accepted], findings, 'scan', batch_id)
-                return findings, hashes, tuple(accepted), failures, report
+                report = write_report(project, failures + [{'input_index': i, 'source': path, 'status': 'scanned_not_exported', **checks[path]} for i, path in enumerate(paths, 1) if path in accepted], findings, 'scan', batch_id)
+                return findings, hashes, tuple(accepted), failures, report, checks
             finally:
                 project.db.close()
 
         def done(result):
-            self.candidates, self.hashes, self.paths, self.scan_failures, self.last_report = result
+            self.candidates, self.hashes, self.paths, self.scan_failures, self.last_report, self.file_checks = result
             self.refresh()
             if self.scan_failures:
                 self.detail_text('\n'.join(f'文件{r["input_index"]}无法检查：{r["error"]}' for r in self.scan_failures))
-            self.status.set(f'识别完成：{len(self.paths)}个文件可处理，{len(self.scan_failures)}个无法检查，{sum(not c.approved for c in self.candidates)}项待审核。')
+            scenes = {self.file_checks[path]['scene'] for path in self.paths}
+            suggestion = next(iter(scenes)) if len(scenes) == 1 else '综合财税'
+            hint = f' 建议模板：{suggestion}（可在规则设置中选择）。' if scenes else ''
+            self.status.set(f'识别完成：{len(self.paths)}个文件可处理，{len(self.scan_failures)}个无法检查，{sum(not c.approved for c in self.candidates)}项待审核。' + hint)
+            if self.guide.active:
+                self.guide.review()
         self.background(job, done)
 
     def refresh(self):
@@ -333,8 +414,9 @@ class App:
             counts[state] += 1
             counts['全部'] += 1
             query = self.search_text.get().strip().casefold()
-            if self.review_filter.get() in ('全部', state) and (not query or query in (item.original + ' ' + item.replacement).casefold()):
-                self.tree.insert('', 'end', iid=str(i), text='☐', values=(state, item.kind, item.original, item.replacement, len(item.evidence), item.reason, Path(item.evidence[0][0]).name if item.evidence else '人工补充'), tags=(state,))
+            display = short_display(item.replacement)
+            if self.review_filter.get() in ('全部', state) and (not query or query in (item.original + ' ' + item.replacement + ' ' + display).casefold()):
+                self.tree.insert('', 'end', iid=str(i), text='☐', values=(state, item.kind, item.original, display, len(item.evidence), item.reason, Path(item.evidence[0][0]).name if item.evidence else '人工补充'), tags=(state,))
         for label, button in self.filter_buttons.items():
             button.configure(text=f'{label}（{counts[label]}）')
         children = self.tree.get_children()
@@ -343,6 +425,8 @@ class App:
             self.tree.selection_set(next_id)
             self.tree.see(next_id)
         self.context()
+        if self.guide.reviewing:
+            self.guide.fill()
         self.file_tree.delete(*self.file_tree.get_children())
         errors = {f['source']: f['error'] for f in self.scan_failures}
         for i, path in enumerate(self.batch_paths):
@@ -358,6 +442,8 @@ class App:
             self.status.set(f'共 {len(self.candidates)} 项，待审核 {pending} 项；请核对后导出。')
 
     def selected(self):
+        if self.guide.reviewing:
+            return self.guide.selection()
         return [self.candidates[int(i)] for i in self.tree.selection()]
 
     def detail_text(self, text):
@@ -386,7 +472,17 @@ class App:
         if not count:
             return
         errors = {f['source']: f['error'] for f in self.scan_failures}
-        self.detail_text('\n\n'.join(self.batch_paths[int(i)] + '\n' + errors.get(self.batch_paths[int(i)], '文件保留在本机；移除不会删除原文件。') for i in self.file_tree.selection()))
+        messages = []
+        for i in self.file_tree.selection():
+            path = self.batch_paths[int(i)]
+            check = self.file_checks.get(path, {})
+            message = errors.get(path, '文件保留在本机；移除不会删除原文件。')
+            if check and path not in errors:
+                message += f"\n建议模板：{check['scene']}\n{check['filename_check']}"
+                if check.get('workbook'):
+                    message += f"\n文件属性及批注作者 {len(check['workbook']['attributes'])} 项，详见本次报告。"
+            messages.append(path + '\n' + message)
+        self.detail_text('\n\n'.join(messages))
 
     def accept(self):
         selected = self.selected()
@@ -480,7 +576,7 @@ class App:
                         raise ValueError(f'{Path(path).name} 第{i}页未复核或内容已变化，请点击“图片/PDF 逐页复核”。')
         if not self.candidates and not messagebox.askyesno('零命中', '没有发现敏感项，不代表文件已安全。确认仍要导出副本？'):
             return
-        folder = filedialog.askdirectory(title='选择脱敏文件保存目录（勿上传映射库）')
+        folder = self.guide.demo_folder() or filedialog.askdirectory(title='选择脱敏文件保存目录（勿上传映射库）')
         if not folder:
             return
         for path, old_hash in self.hashes.items():
@@ -533,19 +629,19 @@ class App:
                         details = {}
                         export_file(project, path, target, reverse=reverse, expected_hash=hashes.get(str(Path(path).resolve())), details=details,
                                     reference=(references or {}).get(str(Path(path).resolve())), batch_id=batch_id)
-                        label = details.get('comparison', {}).get('label', '脱敏输出复核通过')
+                        label = details['comparison']['label'] if reverse else details['privacy']['summary']
                         messages.append(f'文件{input_index}：{target.name}（变更明细{details["change_items"]}条，部件恢复{details["part_restorations"]}项）\n{label}')
                         file_results.append({**source_info, 'output': target.name, 'status': details['history_status'], **details})
                     except Exception as error:
                         messages.append(f'文件{input_index}失败：{error}')
                         file_results.append({**source_info, 'output': target.name, 'status': 'failed_no_final_output', 'error': str(error), **details})
                 report = write_report(project, file_results, candidates, 'restore' if reverse else 'mask', batch_id)
-                return messages, report
+                return messages, report, file_results
             finally:
                 project.db.close()
 
         def done(result):
-            messages, self.last_report = result
+            messages, self.last_report, results = result
             self.output_folder = Path(folder)
             self.pages.select(self.mask_page)
             summary = '\n'.join(messages) + '\n本地处理报告：' + str(self.last_report)
@@ -553,7 +649,9 @@ class App:
                 from usage_notice import EXPORT_REMINDER
                 summary += '\n' + EXPORT_REMINDER
             self.detail_text(summary)
-            self.status.set('本批次处理结束，成功与失败结果见下方；请复核后使用。')
+            if self.guide.active:
+                self.guide.result(messages, results, reverse)
+            self.status.set('本批次处理结束。点击“本次报告”查看每个文件的校验结果和隐私提示。' if not reverse else '本批次处理结束，成功与失败结果见下方；请复核后使用。')
         self.background(job, done)
 
     def settings(self):
@@ -566,15 +664,22 @@ class App:
             self.batch_id = ''
             self.last_report, self.output_folder = None, None
             self.project_label.set(self.project.path.stem)
-            self.rule_label.set(self.project.rules['template'] + '规则  ▾')
+            self.sync_profile()
             self.refresh()
             self.status.set(message)
+            if self.guide.active:
+                self.guide.reset()
+                self.guide.home()
         RuleEditor(self.root, self.project, saved)
 
     def open_report(self):
         if not self.last_report or not Path(self.last_report).is_file():
             raise ValueError('本次尚未生成报告。')
-        os.startfile(self.last_report)
+        from reports import readable_report
+        if json.loads(self.last_report.read_text(encoding='utf-8'))['operation'] in ('scan', 'mask'):
+            help_ui.show_text(self.root, '本次报告 · 文件隐私与复核', readable_report(self.last_report))
+        else:
+            os.startfile(self.last_report)
 
     def restore_text(self):
         self.need_project()
@@ -624,6 +729,8 @@ if __name__ == '__main__':
         help_ui.about(root).destroy()
         help_ui.contact(root).destroy()
         with tempfile.TemporaryDirectory() as folder:
+            from test_rules import test_finance
+            test_finance(Path(folder))
             project = Project(Path(folder) / 'test.db')
             project.set_rules(rule_settings.preset())
             items = scan(project, [('self-test', 'cell', '河北雄峰科技有限公司', '')])
@@ -670,17 +777,17 @@ if __name__ == '__main__':
             assert library_dialog.pairs
             library_dialog.window.destroy()
             project.db.close()
+        from test_guide import check
+        with tempfile.TemporaryDirectory() as folder:
+            check(app, Path(folder))
         from test_visual import test as test_visual
         test_visual()
         from test_company_noise import test as test_company_noise
         test_company_noise()
         from test_usage_notice import test as test_usage_notice
         test_usage_notice()
-        Path(sys.argv[2]).write_text('PASS: desktop menus, offline help, Chinese model, verified export/restore/audit, real local OCR, image pixel preservation, raster PDF, visual restoration guards', encoding='utf-8')
+        Path(sys.argv[2]).write_text('PASS: guided demo, text masking, project isolation, payroll value protection, finance templates and privacy reports, desktop menus, offline help, Chinese model, verified export/restore/audit, real local OCR, image pixel preservation, raster PDF, visual restoration guards', encoding='utf-8')
         root.destroy()
     else:
-        from usage_notice import ensure_acknowledged
-        if ensure_acknowledged(root):
-            root.mainloop()
-        else:
-            root.destroy()
+        app.guide.startup()
+        root.mainloop()

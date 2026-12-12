@@ -28,6 +28,8 @@ def xml(data):
 
 def kind_of(header, settings=None):
     settings = settings or rule_settings.preset()
+    if rule_settings.business_group(header):
+        return '__business__'
     if rule_settings.KEEP_HEADER.search(str(header)):
         return '__keep__'
     kinds = [kind for kind, pattern in rule_settings.labels_for(settings).items() if pattern.search(str(header))]
@@ -50,11 +52,11 @@ def csv_data(path):
     return list(csv.reader(io.StringIO(text, newline=''), dialect)), dialect, encoding
 
 
-def column_headers(rows, settings=None):
+def column_headers(rows, settings=None, check_precision=True):
     headers = {}
     for row_index, row in enumerate(rows, 1):
         for col_index, value in enumerate(row):
-            if kind_of(headers.get(col_index, ''), settings) in IDENTIFIER_KINDS and isinstance(value, (int, float)) and not isinstance(value, bool):
+            if check_precision and kind_of(headers.get(col_index, ''), settings) in IDENTIFIER_KINDS and isinstance(value, (int, float)) and not isinstance(value, bool):
                 if abs(value) >= 10**15:
                     raise ValueError('敏感号码以超过15位的 Excel 数值存储，可能已丢失精度。请从原始来源重新导出为文本号码。')
                 if float(value).is_integer():
@@ -82,7 +84,7 @@ def preflight(path):
             raise ValueError('含图片、嵌入对象、签名或二进制内容，无法检查其中隐私，暂不导出：' + ', '.join(blocked[:3]))
 
 
-def records(path, settings=None, project=None):
+def records(path, settings=None, project=None, *, check_precision=True):
     path = Path(path)
     preflight(path)
     if path.suffix.lower() in ('.pdf', '.png', '.jpg', '.jpeg'):
@@ -94,14 +96,14 @@ def records(path, settings=None, project=None):
         yield str(path), '文本', path.read_text(encoding='utf-8-sig'), ''
     elif path.suffix.lower() == '.csv':
         rows, _, _ = csv_data(path)
-        for row, col, text, header in column_headers(rows, settings):
+        for row, col, text, header in column_headers(rows, settings, check_precision):
             yield str(path), f'行{row}列{col + 1}', text, header
     else:
         book = load_workbook(path, read_only=True, data_only=False, keep_links=True)
         try:
             for sheet in book:
                 yield str(path), f'工作表:{sheet.title}', sheet.title, ''
-                for row, col, text, header in column_headers(sheet.values, settings):
+                for row, col, text, header in column_headers(sheet.values, settings, check_precision):
                     yield str(path), f'{sheet.title}!行{row}列{col + 1}', text, header
         finally:
             book.close()
@@ -118,7 +120,7 @@ def records(path, settings=None, project=None):
                         fragmented = local == 't' and any(ET.QName(parent).localname in ('si', 'is') for parent in node.iterancestors())
                         if not fragmented and (local not in ('v', 'f') or not name.startswith('xl/worksheets/')):
                             yield str(path), name, node.text, ''
-                    if local in ('si', 'is'):
+                    if local in ('si', 'is') and not name.startswith('xl/worksheets/') and name != 'xl/sharedStrings.xml':
                         text = ''.join(node.itertext())
                         if text:
                             yield str(path), name + ':富文本', text, ''
@@ -163,7 +165,10 @@ def formula_text(project, text, reverse=False, sheet_names=None, allow_legacy=Fa
             for old, new in sorted((sheet_names or {}).items(), key=lambda pair: len(pair[0]), reverse=True):
                 part = part.replace("'" + old.replace("'", "''") + "'!", "'" + new.replace("'", "''") + "'!")
                 part = re.sub(r"(?<![\w'])" + re.escape(old) + '!', lambda match: "'" + new.replace("'", "''") + "'!", part)
-        new, hits = project.substitute(part, reverse=reverse, number_kind='' if i % 2 else '__formula__', allow_legacy=allow_legacy)
+        if not i % 2 or re.fullmatch(r'"[\d.,%￥¥$+ /:年月日-]+"', part):
+            parts[i] = part
+            continue
+        new, hits = project.substitute(part, reverse=reverse, allow_legacy=allow_legacy)
         parts[i] = new
         count += hits
     return ''.join(parts), count
@@ -202,7 +207,7 @@ def transform_xlsx(project, source, target, reverse, allow_legacy=False, operati
                 if len(text) <= 30 and kind_of(text, project.rules) and not re.search(r'\d', text):
                     current[col] = kind_of(text, project.rules)
                 headers[address] = current.get(col, '')
-                if current.get(col) and current.get(col) != '__keep__' and cell.find(Q + 'f') is not None:
+                if current.get(col) and current.get(col) not in ('__keep__', '__business__') and cell.find(Q + 'f') is not None:
                     if not reverse:
                         raise ValueError('敏感字段列中含公式，无法保证公式及缓存均已脱敏。请先将该列复制为数值。')
 
@@ -431,6 +436,8 @@ def _export_file(project, source, target, reverse=False, expected_hash=None, det
         if not reverse:
             from validation import verify_export
             validation = verify_export(project, source, temporary)
+            from validation import privacy_check
+            details['privacy'] = privacy_check(project, temporary, target)
         else:
             from restoration import verify_tokens, compare_reference
             validation = verify_tokens(project, source, temporary, allow_legacy)
@@ -467,7 +474,7 @@ def export_file(project, source, target, reverse=False, expected_hash=None, deta
             status = 'unverified' if comparison.get('status') in ('no_reference', 'legacy_reference_exact') else 'with_differences' if comparison.get('status') in ('differences', 'reference_mismatch') else 'succeeded'
             verification = comparison.get('label', '未完成原件比对')
         else:
-            status, verification = 'succeeded', '脱敏输出复核通过'
+            status, verification = 'succeeded', result['privacy']['summary']
         result['history_status'] = status
         result.update(operation.finish(status, verification, result, digest(target)))
         if details is not None:

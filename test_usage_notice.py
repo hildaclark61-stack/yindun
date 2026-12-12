@@ -36,7 +36,7 @@ def test():
             assert not notice.acknowledged(text+' revised')
             notice.state_path().write_text('{broken',encoding='utf-8')
             assert not notice.acknowledged(text)
-            # Closing the first-use prompt must not enter the application.
+            # Closing the prompt must not count as acknowledgement.
             original=notice.NoticeDialog
             def cancel(parent,text):
                 result=original(parent,text)
@@ -49,7 +49,7 @@ def test():
                 error.assert_called_once()
     finally:
         root.destroy()
-    print('PASS: explicit unchecked consent; cancel blocks entry; local notice hash/version/time only; unchanged notice skipped; revised/corrupt record prompts again')
+    print('PASS: explicit unchecked consent; dismissal records no acknowledgement; local notice hash/version/time only; unchanged notice skipped; revised/corrupt record prompts again')
 
 
 if __name__=='__main__':

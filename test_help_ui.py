@@ -12,7 +12,7 @@ def test():
     try:
         app = App(root)
         assert VERSION in root.title()
-        assert NAME == '隐盾' and NAME in root.title()
+        assert NAME == '大白不白' and NAME in root.title()
         with patch.object(app, 'open') as opened, patch.object(app, 'create') as created:
             app.project_button.invoke()
             opened.assert_called_once()

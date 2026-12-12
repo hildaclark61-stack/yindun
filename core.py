@@ -15,15 +15,15 @@ import chinese_ner
 import audit
 import admin_regions
 from functools import lru_cache
-from rules import KINDS, NUMBER_KINDS
+from rules import KINDS, NUMBER_KINDS, IDENTIFIER_KINDS
 
-TAG = re.compile(r'〔(?P<kind>企业|账号|证件|发票|表名|姓名|电话|地址|案号|合同号)(?P<id>\d{8})(?:@(?P<project>[a-f0-9]{12}))?〕')
-TAG_START = re.compile(r'〔(?:企业|账号|证件|发票|表名|姓名|电话|地址|案号|合同号)(?=\d|@)')
-TAG_WITHOUT_OPEN = re.compile(r'(?<!〔)(?:企业|账号|证件|发票|表名|姓名|电话|地址|案号|合同号)\d{8}@[A-Za-z0-9]{1,20}〕')
+TAG = re.compile(r'〔(?P<kind>企业|账号|证件|发票|表名|姓名|电话|地址|案号|合同号|流水号|邮箱|员工编号|社保号)(?P<id>\d{8})(?:@(?P<project>[a-f0-9]{12}))?〕')
+TAG_START = re.compile(r'〔(?:企业|账号|证件|发票|表名|姓名|电话|地址|案号|合同号|流水号|邮箱|员工编号|社保号)(?=\d|@)')
+TAG_WITHOUT_OPEN = re.compile(r'(?<!〔)(?:企业|账号|证件|发票|表名|姓名|电话|地址|案号|合同号|流水号|邮箱|员工编号|社保号)\d{8}@[A-Za-z0-9]{1,20}〕')
 COMPANY = re.compile(r'[\u4e00-\u9fffA-Za-z0-9（）()·&]{2,70}?(?:股份有限公司|有限责任公司|有限公司|合伙企业|个人独资企业|合作社|事务所)(?:[\u4e00-\u9fff]{0,15}分公司)?')
 REGIONS = '黑龙江|内蒙古|河北|河南|山东|山西|陕西|辽宁|吉林|江苏|浙江|安徽|福建|江西|湖北|湖南|广东|广西|海南|四川|贵州|云南|西藏|甘肃|青海|宁夏|新疆|北京|天津|上海|重庆|香港|澳门|台湾'
 SUFFIX = re.compile(r'(股份有限公司|有限责任公司|有限公司|合伙企业|个人独资企业|合作社|事务所)(.*)$')
-INDUSTRIES = re.compile(r'(信息技术|网络科技|生物科技|科技|技术|贸易|商贸|建筑工程|建筑|工程|咨询|管理|服务|物流|运输|制造|机械|设备|电子|食品|医药|实业|材料)$')
+INDUSTRIES = re.compile(r'(钢结构|信息技术|网络科技|生物科技|科技|技术|贸易|商贸|建筑工程|建筑|工程|咨询|管理|服务|物流|运输|制造|机械|设备|电子|食品|医药|实业|材料)$')
 GENERIC_COMPANY_WORDS = {'通用', '银行', '公司', '集团', '企业', '政府', '股份', '有限公司', '有限责任公司', '股份有限公司', '总公司', '分公司', 'xls', 'xlsx', 'csv', 'txt', 'pdf', 'png', 'jpg', 'jpeg'}
 
 
@@ -65,7 +65,67 @@ def company_display(name, ident):
     return f'{prefix}{initials}{industry}{ending}〔企业{ident:08d}〕'
 
 
-def unsafe_company_mapping(original, replacement):
+def initials(text):
+    return ''.join(lazy_pinyin(text, style=Style.FIRST_LETTER)).upper()
+
+
+COMPOUND_SURNAMES = set('欧阳 司马 上官 诸葛 夏侯 东方 皇甫 尉迟 公孙 慕容 司徒 司空 令狐 长孙 宇文 轩辕 南宫 独孤 闻人 端木 钟离 西门 东郭 申屠 澹台 百里 左丘 呼延 拓跋 仲孙 南门 万俟'.split())
+
+
+def person_label(name, mode):
+    if mode == 'code' or not re.fullmatch(r'[\u4e00-\u9fff]{2,4}', name):
+        return ''
+    size = 2 if name[:2] in COMPOUND_SURNAMES else 1
+    surname, given = name[:size], name[size:]
+    if not 1 <= len(given) <= 2:
+        return ''
+    if mode == 'review':
+        return initials(surname) + given
+    if mode == 'partial':
+        return surname + initials(given[0]) + given[1:]
+    return surname + initials(given)
+
+
+@lru_cache(maxsize=16384)
+def review_company_label(name):
+    suffix = SUFFIX.search(name)
+    if not suffix or suffix[2]:
+        return ''
+    region, body = admin_regions.region_prefix(name[:suffix.start()])
+    middle = tail = ''
+    match = re.search(r'（([^（）]+)）|\(([^()]+)\)', body)
+    if match and admin_regions.is_region(match[1] or match[2]):
+        mark = match[0][0] + initials(match[1] or match[2]) + match[0][-1]
+        if match.end() == len(body):
+            body, tail = body[:match.start()], mark
+        else:
+            industry_text = body[match.end():]
+            if not INDUSTRIES.fullmatch(industry_text):
+                return ''
+            body, middle = body[:match.start()], mark + initials(industry_text)
+    elif not INDUSTRIES.search(body):
+        for pos in range(3, len(body)-1):
+            if INDUSTRIES.search(body[:pos]) and admin_regions.is_region(body[pos:]):
+                body, tail = body[:pos], initials(body[pos:])
+                break
+    industry = None if middle else INDUSTRIES.search(body)
+    stem = body[:industry.start()] if industry else body
+    if not re.fullmatch(r'[\u4e00-\u9fff]{2,10}', stem) or not (middle or industry):
+        return ''
+    return initials(region) + stem + (middle or initials(industry[0])) + tail + suffix[1]
+
+
+def short_display(value):
+    def compact(m):
+        label = m['kind'] if m.start() == 0 else ''
+        return f"{label}#{int(m['id']):03d}"
+    return TAG.sub(compact, value)
+
+
+def unsafe_company_mapping(original, replacement, mode='initials'):
+    if mode == 'review' and (label := review_company_label(original)):
+        if not non_company_name(original) and replacement.startswith(label) and TAG.fullmatch(replacement[len(label):]):
+            return False
     if non_company_name(original):
         return True
     _, stem, _, _ = company_parts(original)
@@ -149,6 +209,10 @@ class Project:
         value = f'〔{kind}{ident:08d}〕'
         if kind == '企业' and self.rules['company_mode'] == 'initials':
             value = company_display(original, ident)
+        elif kind == '企业' and self.rules['company_mode'] == 'review':
+            value = review_company_label(original) + value
+        elif kind == '姓名':
+            value = person_label(original, self.rules['person_mode']) + value
         elif kind in NUMBER_KINDS and self.rules['number_mode'] == 'partial' and re.fullmatch('[A-Za-z0-9]+', original):
             value = number_display(original, kind, ident, self.rules)
         return self.scope(value)
@@ -241,6 +305,8 @@ class Project:
         self._patterns.clear()
 
     def substitute(self, text, reverse=False, number_kind='', allow_legacy=False, record_change=None):
+        if not reverse and number_kind == '__business__' and rule_settings.business_value(text):
+            return text, 0
         if reverse:
             try:
                 self.validate_namespace(text, allow_legacy)
@@ -314,9 +380,13 @@ class Project:
         for kind, old, new in self.entries():
             if reverse:
                 pairs.append((new, old))
-            elif kind == '企业' and kind in self.rules['enabled'] and (kind, old) not in self._excluded and old not in self.rules['whitelist'] and unsafe_company_mapping(old, new) and not any(t['kind'] == kind and t['text'] == old for t in self.rules['terms']):
+            elif kind == '企业' and kind in self.rules['enabled'] and (kind, old) not in self._excluded and old not in self.rules['whitelist'] and unsafe_company_mapping(old, new, self.rules['company_mode']) and not any(t['kind'] == kind and t['text'] == old for t in self.rules['terms']):
                 raise ValueError('既有企业映射包含通用词、地区或未隐藏的完整字号，已阻止继续脱敏。请保留旧项目用于还原，新建项目从原件重新识别。')
             elif preferred in ('__keep__', '__formula__') and kind != '企业' and any(c.isdigit() for c in old):
+                continue
+            elif kind in ('流水号', '员工编号', '社保号', '合同号') and old.isdecimal() and kind != preferred and kind not in label_kinds:
+                continue
+            elif preferred in IDENTIFIER_KINDS and kind in IDENTIFIER_KINDS and preferred != kind:
                 continue
             elif kind in self.rules['enabled'] and (kind, old) not in self._excluded and old not in self.rules['whitelist'] and (kind not in NUMBER_KINDS or (kind == preferred if preferred else kind in label_kinds or len(old) >= 15 or kind == '电话')):
                 pairs.append((old, new))
@@ -341,7 +411,7 @@ class Project:
 
 def scan(project, records):
     """Records: (source, location, text, column header). New findings require review."""
-    records = list(records)
+    records = [row for row in records if not rule_settings.business_group(row[3]) or not rule_settings.business_value(row[2])]
     candidates = {}
     saved_entries = [(kind, old, new) for kind, old, new in project.entries() if kind in project.rules['enabled'] and old not in project.rules['whitelist']]
     known = {(kind, old): token for kind, old, token in saved_entries}
@@ -365,7 +435,7 @@ def scan(project, records):
         item.evidence.append(tuple(str(v) for v in record[:3]))
         if key in known:
             item.replacement = known[key]
-            item.approved = not (kind == '企业' and unsafe_company_mapping(raw, known[key]))
+            item.approved = not (kind == '企业' and unsafe_company_mapping(raw, known[key], project.rules['company_mode']))
             item.reason = '复用本项目既有映射；如源资料有变化请复核。' if item.approved else '旧映射可能保留完整字号，需新建项目重新识别；旧库保留用于还原。'
             if kind == '企业' and non_company_name(raw):
                 item.reason = '既有映射包含通用词，不能自动复用；请核对并排除误识别项，历史还原映射保留。'
@@ -378,16 +448,32 @@ def scan(project, records):
         for match in COMPANY.finditer(text):
             raw = re.sub(r'^.*?(?:收到|支付给|付给|转给|支付|收款单位[:：]?|付款单位[:：]?|销售方[:：]?|购买方[:：]?|对方户名[:：]?)', '', match.group())
             add('企业', raw, record, '自动提取公司全称，请检查名称边界。')
-            if ('企业', raw) in candidates and raw == text.strip() and len(company_parts(raw)[1]) >= 2 and not (('企业', raw) in known and unsafe_company_mapping(raw, known[('企业', raw)])):
+            if ('企业', raw) in candidates and raw == text.strip() and len(company_parts(raw)[1]) >= 2 and not (('企业', raw) in known and unsafe_company_mapping(raw, known[('企业', raw)], project.rules['company_mode'])):
                 candidates[('企业', raw)].approved = True
                 if ('企业', raw) not in known:
                     candidates[('企业', raw)].reason = '独立字段中的完整公司名，规则自动确认；未经人工逐项核对。'
         if project.company_header.search(header) and text.strip() and not project.company_header.fullmatch(text.strip()) and not COMPANY.fullmatch(text.strip()):
             if not re.fullmatch(r'[\d\W]+', text):
                 add('企业', text.strip(), record, '单位名称列中的未确定名称，可能为简称或个人，请审核。')
+        for kind, pattern in [('邮箱', rule_settings.EMAIL), ('地址', rule_settings.ADDRESS)]:
+            if kind in project.rules['enabled']:
+                for match in pattern.finditer(text):
+                    add(kind, match.group(), record, '格式匹配，请核对识别范围。')
         for kind, label in project.labels.items():
+            if kind == '邮箱':
+                if label.search(header) and text.strip() != header.strip() and not label.fullmatch(text.strip()) and not rule_settings.EMAIL.search(text):
+                    add(kind, text, record, '邮箱格式不完整，请核对。')
+                continue
+            if kind == '电话' and rule_settings.PHONE.search(text):
+                continue
+            if kind in ('流水号', '员工编号', '社保号', '合同号'):
+                if label.search(header) and text.strip() != header.strip() and not label.fullmatch(text.strip()) and not rule_settings.KEEP_HEADER.search(header):
+                    add(kind, text, record, '按编号列识别，请核对完整编号。')
+                for match in re.finditer('(?:' + label.pattern + r')\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9_./-]*)', text):
+                    add(kind, match[1], record, '按编号标签识别，请审核。')
+                continue
             if kind not in NUMBER_KINDS:
-                if label.search(header) and text.strip() and not label.fullmatch(text.strip()):
+                if label.search(header) and text.strip() and text.strip() != header.strip() and not label.fullmatch(text.strip()):
                     add(kind, text.strip(), record, '由明确表头识别，请确认取值范围。')
                 for match in re.finditer('(?:' + label.pattern + r')\s*[:：]\s*([^，,；;\n]{1,100})', text):
                     add(kind, match.group(1), record, '由标签提取，请检查内容边界。')
@@ -400,11 +486,15 @@ def scan(project, records):
             for match in re.finditer('(?:' + label.pattern + r')\s*[:：]?\s*([A-Za-z0-9]{1,32})(?![A-Za-z0-9])', text):
                 add(kind, match.group(1), record, '由号码前的标签识别。')
         for match in re.finditer(r'(?<![A-Za-z0-9])(?:\d{17}[Xx]|\d{15,30})(?![A-Za-z0-9])', text):
-            if not rule_settings.KEEP_HEADER.search(header) and not any((kind, match.group()) in candidates for kind in ('账号', '证件', '发票')):
+            if not rule_settings.KEEP_HEADER.search(header) and not any(kind in IDENTIFIER_KINDS and label.search(header) for kind,label in project.labels.items()) and not any((kind, match.group()) in candidates for kind in IDENTIFIER_KINDS):
                 add('账号', match.group(), record, '无明确标签的长号码，类型需人工确认。')
-        if '电话' in project.rules['enabled']:
-            for match in re.finditer(r'(?<!\d)1[3-9]\d{9}(?!\d)', text):
-                add('电话', match.group(), record, '疑似手机号码，请审核。')
+        if '电话' in project.rules['enabled'] and not rule_settings.KEEP_HEADER.search(header):
+            for match in rule_settings.PHONE.finditer(text):
+                if any(k != '电话' and k in IDENTIFIER_KINDS and pat.search(header) for k, pat in project.labels.items()):
+                    continue
+                if any((k, match[0]) in candidates for k in IDENTIFIER_KINDS if k != '电话') and not project.labels['电话'].search(header):
+                    continue
+                add('电话', match.group(), record, '疑似联系电话，请审核。')
         for term in project.rules['terms']:
             if term['text'] in text:
                 add(term['kind'], term['text'], record, '自定义固定词规则。')
@@ -522,6 +612,9 @@ def scan(project, records):
                 counters[item.kind] += 1
         ident = identities[identity]
         item.replacement = project.render(item.original, item.kind, ident)
+        if item.kind == '企业' and project.rules['company_mode'] == 'review' and review_company_label(item.original):
+            item.approved = False
+            item.reason += ' 核对优先会保留字号，请确认拆分和保留范围。'
         if item.canonical and item.canonical != item.original and (item.replacement in rendered_values or item.replacement == project.render(item.canonical, item.kind, ident)):
             # Preserve a distinct complete display value for exact alias restoration.
             suffix = hashlib.sha256(item.original.encode('utf-8')).hexdigest()[:8]

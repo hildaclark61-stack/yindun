@@ -1,6 +1,7 @@
 """Desktop workbench layout; processing and project rules remain in app/core."""
 import re
 import help_ui
+import rules
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
@@ -36,6 +37,8 @@ def build_ui(app):
     style.configure('Filter.TRadiobutton', padding=(10, 7), background=WHITE, bordercolor=LINE, borderwidth=1, relief='solid')
     style.map('Filter.TRadiobutton', background=[('selected', '#fff9e7')], foreground=[('selected', BLUE)], bordercolor=[('selected', '#a9bfff')])
     app.buttons = []
+    app.workbench = root = tk.Frame(root, bg=WHITE)
+    root.pack(fill='both', expand=True)
 
     header = tk.Frame(root, background=WHITE, padx=18, pady=9)
     header.pack(fill='x')
@@ -43,8 +46,16 @@ def build_ui(app):
     shield.pack(side='left', padx=(0, 8))
     shield.create_polygon(13,2,24,6,23,18,13,27,3,18,2,6, fill=WHITE, outline=BLUE, width=2)
     shield.create_line(8,15,12,18,19,10, fill=BLUE, width=2)
-    tk.Label(header, text='隐盾', font=('Microsoft YaHei UI',16,'bold'), background=WHITE, foreground=INK).pack(side='left')
-    tk.Label(header, text='  │  本地资料脱敏与还原', background=WHITE, foreground='#586272', font=('Microsoft YaHei UI',10)).pack(side='left')
+    tk.Label(header, text='大白不白', font=('Microsoft YaHei UI',16,'bold'), background=WHITE, foreground=INK).pack(side='left')
+    ttk.Button(header, text='简易首页', command=lambda:app.run(app.guide.home)).pack(side='right')
+    app.selectors = {}
+    for label, choices, width in [('职业', tuple(rules.OCCUPATIONS), 9), ('场景', (), 14), ('强度', tuple(rules.STRENGTHS), 10)]:
+        ttk.Label(header, text=label).pack(side='left', padx=(16, 5))
+        box = ttk.Combobox(header, values=choices, width=width, state='disabled')
+        box.pack(side='left')
+        box.bind('<<ComboboxSelected>>', lambda event, name=label: app.run(lambda: app.change_profile(name)))
+        app.selectors[label] = box
+    ttk.Label(header, text='仅新增映射使用所选强度', foreground='#586272').pack(side='left', padx=12)
     tk.Frame(root, height=1, background=LINE).pack(fill='x')
 
     nav = tk.Frame(root, background=WHITE, padx=18)
@@ -69,8 +80,7 @@ def build_ui(app):
     app.new_project_button = ttk.Button(toolbar, text='+ 新建项目', command=lambda: app.run(app.create))
     app.new_project_button.pack(side='left', padx=(0, 12))
     app.buttons.extend((app.project_button, app.new_project_button))
-    app.rule_label = tk.StringVar(value='财务规则  ▾')
-    ttk.Button(toolbar, textvariable=app.rule_label, command=lambda: app.run(app.settings)).pack(side='left')
+    ttk.Button(toolbar, text='单项设置', command=lambda: app.run(app.settings)).pack(side='left')
     app.sidebar_button = ttk.Button(toolbar, text='收起文件栏', command=app.toggle_sidebar)
     app.sidebar_button.pack(side='left', padx=10)
     import_button = ttk.Button(toolbar, text='↑  导入文件', style='Outline.TButton', command=lambda: app.run(app.analyze))

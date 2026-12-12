@@ -309,6 +309,8 @@ def export(project, source, target, reverse, details, reference, operation):
                         expected.close()
         if digest(source) != source_hash:
             raise ValueError('处理期间源文件发生变化，已取消输出。')
+        from validation import privacy_check
+        details['privacy'] = privacy_check(project, temporary, target, len(pages))
         Path(temporary).rename(target)
         created = True
         details.update({'replacements': count, 'validation': {'status': 'passed', 'scope': '人工逐页复核签名、区域重绘、源文件哈希；PDF页数及无文字层', 'recognition_completeness': 'OCR可能漏检，未保证全部敏感信息已识别'}, 'visual_format': 'raster', 'pages': len(pages)})

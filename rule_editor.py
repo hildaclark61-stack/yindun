@@ -5,6 +5,10 @@ import rules
 from core import Project, scan
 
 
+COMPANY_MODES = {'initials': '地域＋首字母＋行业', 'review': '核对优先 · HB第一KJ有限公司', 'code': '企业代号'}
+PERSON_MODES = {'code': '姓名代号', 'review': '核对优先 · Z建国', 'partial': '部分保留 · 张J国', 'initials': '常规脱敏 · 张JG'}
+
+
 class RuleEditor:
     def __init__(self, parent, project, on_saved):
         self.project, self.on_saved = project, on_saved
@@ -17,7 +21,7 @@ class RuleEditor:
         toolbar.pack(fill='x')
         ttk.Label(toolbar, text='场景模板').pack(side='left')
         self.template = tk.StringVar()
-        templates = ttk.Combobox(toolbar, textvariable=self.template, values=('财务', '法律', '自定义'), state='readonly', width=12)
+        templates = ttk.Combobox(toolbar, textvariable=self.template, values=rules.TEMPLATES, state='readonly', width=16)
         templates.pack(side='left', padx=8)
         templates.bind('<<ComboboxSelected>>', self.select_template)
         ttk.Button(toolbar, text='导入规则', command=lambda: self.run(self.import_rules)).pack(side='left', padx=5)
@@ -30,20 +34,20 @@ class RuleEditor:
         tabs.add(main, text='范围与替换')
         tabs.add(words, text='表头与固定词')
         tabs.add(preview, text='白名单与预览')
-        ttk.Label(main, text='本轮启用的脱敏类型（法律新增字段主要依赖明确表头、标签或固定词）').pack(anchor='w')
+        ttk.Label(main, text='勾选本轮脱敏类型。切换场景会载入模板，保存后重新导入文件生效。').pack(anchor='w')
         toggles = ttk.Frame(main)
         toggles.pack(fill='x', pady=12)
         self.enabled = {kind: tk.BooleanVar() for kind in rules.KINDS}
         for i, (kind, value) in enumerate(self.enabled.items()):
-            ttk.Checkbutton(toggles, text=kind, variable=value).grid(row=i // 5, column=i % 5, padx=12, pady=6, sticky='w')
+            ttk.Checkbutton(toggles, text=kind, variable=value).grid(row=i // 5, column=i % 5, padx=12, pady=3, sticky='w')
         self.ner_enabled = tk.BooleanVar()
         ttk.Checkbutton(main, text='本地中文模型辅助识别（新增发现进入审核，不联网）', variable=self.ner_enabled).pack(anchor='w', pady=6)
-        self.company_mode, self.number_mode = tk.StringVar(), tk.StringVar()
-        for label, variable, choices in [('公司替换方式', self.company_mode, ('地域＋首字母＋行业', '企业代号')), ('号码替换方式', self.number_mode, ('保留首尾', '全部代号'))]:
+        self.company_mode, self.person_mode, self.number_mode = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        for label, variable, choices in [('公司替换方式', self.company_mode, tuple(COMPANY_MODES.values())), ('姓名替换方式', self.person_mode, tuple(PERSON_MODES.values())), ('号码替换方式', self.number_mode, ('保留首尾', '全部代号'))]:
             row = ttk.Frame(main)
-            row.pack(fill='x', pady=10)
+            row.pack(fill='x', pady=5)
             ttk.Label(row, text=label, width=18).pack(side='left')
-            ttk.Combobox(row, textvariable=variable, values=choices, state='readonly', width=28).pack(side='left')
+            ttk.Combobox(row, textvariable=variable, values=choices, state='readonly', width=36).pack(side='left')
         self.numbers = {}
         for key, label in [('long_head', '长号码保留前几位'), ('long_tail', '长号码保留后几位'), ('short_width', '短号码阈值及左补零宽度'), ('short_head', '短号码保留前几位'), ('short_tail', '短号码保留后几位')]:
             row = ttk.Frame(main)
@@ -52,7 +56,7 @@ class RuleEditor:
             value = tk.StringVar()
             self.numbers[key] = value
             ttk.Spinbox(row, from_=0, to=32, textvariable=value, width=8).pack(side='left')
-        ttk.Label(main, text='已有原值继续使用其历史代号；替换样式变化作用于新识别的原值。\n关闭类型或加入白名单会停止本轮对应替换，但不删除还原映射。\n模型可能漏识别、误分类或仅发现地点片段；此版不支持 PDF、图片。', wraplength=800).pack(anchor='w', pady=18)
+        ttk.Label(main, text='已有原值继续使用其历史代号；替换样式变化作用于新识别的原值。\n关闭类型或加入白名单会停止本轮对应替换，但不删除还原映射。\n姓名需勾选启用。核对优先会保留字号或名字，适合内部核对。对外分享建议在新项目中选择纯代号。\n审核列表显示短编号，导出与还原使用详情中的完整代号。', wraplength=800).pack(anchor='w', pady=18)
         ttk.Label(words, text='补充表头：每行“类型|表头关键词”，例如：账号|交易对手账户').pack(anchor='w')
         self.headers = tk.Text(words, height=9)
         self.headers.pack(fill='both', expand=True, pady=8)
@@ -87,7 +91,8 @@ class RuleEditor:
         self.ner_enabled.set(value['ner_enabled'])
         for kind, variable in self.enabled.items():
             variable.set(kind in value['enabled'])
-        self.company_mode.set('企业代号' if value['company_mode'] == 'code' else '地域＋首字母＋行业')
+        self.company_mode.set(COMPANY_MODES[value['company_mode']])
+        self.person_mode.set(PERSON_MODES[value['person_mode']])
         self.number_mode.set('全部代号' if value['number_mode'] == 'code' else '保留首尾')
         for key, variable in self.numbers.items():
             variable.set(str(value[key]))
@@ -103,7 +108,8 @@ class RuleEditor:
         value = rules.preset(self.template.get())
         value['ner_enabled'] = self.ner_enabled.get()
         value['enabled'] = [kind for kind, variable in self.enabled.items() if variable.get()]
-        value['company_mode'] = 'code' if self.company_mode.get() == '企业代号' else 'initials'
+        value['company_mode'] = next(k for k, v in COMPANY_MODES.items() if v == self.company_mode.get())
+        value['person_mode'] = next(k for k, v in PERSON_MODES.items() if v == self.person_mode.get())
         value['number_mode'] = 'code' if self.number_mode.get() == '全部代号' else 'partial'
         for key, variable in self.numbers.items():
             value[key] = int(variable.get())

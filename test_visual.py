@@ -92,7 +92,10 @@ def test():
             page['reviewed']=visual.signature(plan)
         visual.store(project,doc)
         target=folder/'out.pdf'
-        export_file(project,source_pdf,target)
+        pdf_details = {}
+        export_file(project,source_pdf,target,details=pdf_details)
+        assert pdf_details['privacy']['ocr_pages'] == 2
+        assert pdf_details['privacy']['counts']['OCR 无可识别文字'] >= 1
         with pdfium.PdfDocument(target) as pdf:
             assert len(pdf)==2
             for i in range(2):

@@ -29,6 +29,9 @@ def test():
                         time.sleep(.02)
                 assert not app.busy and not errors
                 assert app.last_report.is_file()
+                with patch('app.help_ui.show_text') as show:
+                    app.open_report()
+                    assert '建议模板' in show.call_args.args[2]
                 before = app.project.entries()
                 messages = []
                 editor = RuleEditor(root, app.project, messages.append)
@@ -38,8 +41,13 @@ def test():
                 editor.preview()
                 assert '〔企业' in editor.output.get('1.0', 'end')
                 assert app.project.entries() == before  # Preview never commits real mappings.
+                editor.company_mode.set('核对优先 · HB第一KJ有限公司')
+                editor.person_mode.set('部分保留 · 张J国')
+                editor.enabled['姓名'].set(True)
+                assert editor.collect()['company_mode'] == 'review'
                 editor.company_mode.set('企业代号')
                 editor.save_project()
+                assert app.project.rules['person_mode'] == 'partial'
                 assert messages and app.project.rules['company_mode'] == 'code'
                 with patch('app.filedialog.askdirectory', side_effect=AssertionError('must reject before file dialogs')):
                     expect_error(app.export, 'changed rules must invalidate the analyzed batch')

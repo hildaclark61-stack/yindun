@@ -1,5 +1,5 @@
-NAME = '隐盾'
-VERSION = '0.14.2'
+NAME = '大白不白'
+VERSION = '1.0.2'
 RELEASE_DATE = '2026-12-12'
 DISPLAY_VERSION = VERSION + ' 预览版'
 AUTHOR = '渔阳骁骑军'

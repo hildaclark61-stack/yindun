@@ -18,7 +18,15 @@ def test():
             try:
                 settings = rules.preset()
                 settings['ner_enabled'] = False
+                app.selectors['职业'].set('法律')
+                app.change_profile('职业')
+                assert app.project.rules['template'] == '合同审查'
+                assert rules.strength(app.project.rules) == '加强脱敏'
+                app.selectors['强度'].set('核对优先')
+                app.change_profile('强度')
+                assert rules.strength(app.project.rules) == '核对优先'
                 app.project.set_rules(settings)
+                app.sync_profile()
                 app.background = lambda job, done: done(job())
                 first, second, broken = [folder / n for n in ('甲.csv', '乙.csv', '坏文件.xlsx')]
                 first.write_text('公司名称\n河北示例甲科技有限公司\n', encoding='utf-8')

@@ -14,7 +14,7 @@ class VisualReview:
         self.window = tk.Toplevel(app.root)
         if app.root.winfo_viewable():
             self.window.transient(app.root)
-        self.window.title('图片/PDF 逐页复核 · 隐盾')
+        self.window.title('图片/PDF 逐页复核 · 大白不白')
         self.window.geometry('1100x760')
         self.window.minsize(800, 560)
         self.document = None

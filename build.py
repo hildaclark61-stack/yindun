@@ -21,7 +21,7 @@ if __name__ == '__main__':
     StringStruct('ProductVersion', {DISPLAY_VERSION!r}),
     StringStruct('CompanyName', {AUTHOR!r}),
     StringStruct('Comments', {CONTACT!r}),
-    StringStruct('InternalName', 'Yindun'),
+    StringStruct('InternalName', 'DaBaiBuBai'),
     StringStruct('OriginalFilename', {NAME + '.exe'!r})
   ])]), VarFileInfo([VarStruct('Translation', [2052, 1200])])]
 )''', encoding='utf-8')
