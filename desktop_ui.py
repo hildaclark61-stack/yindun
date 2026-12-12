@@ -197,6 +197,10 @@ def build_ui(app):
         target.dnd_bind('<<Drop>>',app.on_drop)
     footer=ttk.Frame(page,padding=(14,10))
     footer.grid(row=1,column=0,sticky='ew')
+    from usage_notice import EXPORT_REMINDER
+    app.export_reminder=ttk.Label(footer,text=EXPORT_REMINDER,foreground='#8a5a10',padding=(0,5))
+    app.export_reminder.pack(side='bottom',fill='x')
+    footer.bind('<Configure>',lambda event:app.export_reminder.configure(wraplength=max(200,event.width-30)))
     ttk.Label(footer,text='本地处理 · 映射库未加密').pack(side='left')
     for label,command in [('本次报告',app.open_report),('输出文件夹',app.open_output_folder)]:
         ttk.Button(footer,text=label,command=lambda f=command:app.run(f)).pack(side='left',padx=6)

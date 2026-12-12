@@ -41,6 +41,6 @@ if __name__ == '__main__':
         '--copy-metadata', 'thinc', '--copy-metadata', 'srsly',
         '--copy-metadata', 'catalogue', '--copy-metadata', 'spacy-pkuseg', str(home / 'app.py'),
     ], check=True)
-    for name in ('README.txt', 'README.md', 'LICENSE', 'RELEASE_NOTES.md', 'QUICKSTART.txt', 'CHANGELOG.txt', 'THIRD_PARTY_NOTICES.txt', 'ADMIN_REGIONS_SOURCE.md', 'admin_regions.json'):
+    for name in ('USAGE_NOTICE.md', 'README.txt', 'README.md', 'LICENSE', 'RELEASE_NOTES.md', 'QUICKSTART.txt', 'CHANGELOG.txt', 'THIRD_PARTY_NOTICES.txt', 'ADMIN_REGIONS_SOURCE.md', 'admin_regions.json'):
         shutil.copy2(home / name, home / 'dist' / name)
     shutil.copytree(home / 'LICENSES', home / 'dist/LICENSES', dirs_exist_ok=True)

@@ -90,6 +90,7 @@ class App:
             ('工具', [('导入企业名录（可选）', self.import_library), ('清空企业名录（保留映射）', self.clear_library), ('转换旧版 XLS', self.convert)]),
             ('帮助', [('快速入门', lambda: help_ui.document(self.root, '快速入门', 'QUICKSTART.txt')),
                      ('使用说明', lambda: help_ui.document(self.root, '使用说明', 'README.txt')),
+                     ('使用须知与免责声明', lambda: help_ui.document(self.root, '使用须知与免责声明', 'USAGE_NOTICE.md')),
                      ('更新说明', lambda: help_ui.document(self.root, '更新说明', 'CHANGELOG.txt')),
                      ('联系我们', lambda: help_ui.contact(self.root)),
                      ('开源许可', lambda: help_ui.document(self.root, '开源组件与许可', 'THIRD_PARTY_NOTICES.txt')),
@@ -175,7 +176,7 @@ class App:
         pending = sum(not c.approved for c in self.candidates)
         ready = bool(self.paths) and self.project is not None and self.analysis_rules == rule_settings.fingerprint(self.project.rules)
         self.export_button.configure(state='normal' if ready and not pending and not self.busy else 'disabled')
-        self.export_hint.set(f'还有 {pending} 项待审核' if pending else '审核完成，可以导出' if ready else '请先导入文件并识别')
+        self.export_hint.set(f'还有 {pending} 项待审核' if pending else '识别项审核完成，可导出复核' if ready else '请先导入文件并识别')
         if ready and not pending and any(Path(p).suffix.lower() in ('.pdf','.png','.jpg','.jpeg') for p in self.paths):
             self.export_hint.set('识别项已审核；图片/PDF还需逐页复核')
 
@@ -547,7 +548,11 @@ class App:
             messages, self.last_report = result
             self.output_folder = Path(folder)
             self.pages.select(self.mask_page)
-            self.detail_text('\n'.join(messages) + '\n本地处理报告：' + str(self.last_report))
+            summary = '\n'.join(messages) + '\n本地处理报告：' + str(self.last_report)
+            if not reverse:
+                from usage_notice import EXPORT_REMINDER
+                summary += '\n' + EXPORT_REMINDER
+            self.detail_text(summary)
             self.status.set('本批次处理结束，成功与失败结果见下方；请复核后使用。')
         self.background(job, done)
 
@@ -669,7 +674,13 @@ if __name__ == '__main__':
         test_visual()
         from test_company_noise import test as test_company_noise
         test_company_noise()
+        from test_usage_notice import test as test_usage_notice
+        test_usage_notice()
         Path(sys.argv[2]).write_text('PASS: desktop menus, offline help, Chinese model, verified export/restore/audit, real local OCR, image pixel preservation, raster PDF, visual restoration guards', encoding='utf-8')
         root.destroy()
     else:
-        root.mainloop()
+        from usage_notice import ensure_acknowledged
+        if ensure_acknowledged(root):
+            root.mainloop()
+        else:
+            root.destroy()
